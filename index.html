@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fire Alarm</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f3b63">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fire Alarm">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+header{padding-top:max(14px,env(safe-area-inset-top))}
+#alerts{background:#fff;color:var(--blue);margin:0}
+#alerts.on{background:var(--safe);color:#fff}
+:root{--bg:#f3f5f9;--card:#fff;--ink:#16213a;--mut:#5b6475;--line:#d9dee8;--safe:#2e7d32;--warn:#b58900;--dang:#b71c1c;--blue:#1f3b63}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Arial,sans-serif}
+header{background:var(--blue);color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+header h1{font-size:20px;margin:0}header small{opacity:.8}
+.pill{padding:4px 12px;border-radius:20px;font-size:13px;font-weight:600;background:#888;color:#fff}
+.on{background:var(--safe)}.off{background:#888}
+.wrap{max-width:1250px;margin:auto;padding:18px;display:grid;gap:16px}
+.banner{display:none;padding:14px 18px;border-radius:10px;color:#fff;font-weight:700;font-size:17px}
+.banner.d{background:var(--dang);animation:blink 1s infinite}.banner.w{background:#fff4d6;color:#6b5200;border:1px solid #e9c868}
+@keyframes blink{50%{opacity:.75}}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:850px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{margin:0 0 10px;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lvl{padding:5px 12px;border-radius:8px;color:#fff;font-size:14px;white-space:nowrap}
+.L0{background:var(--safe)}.L1{background:var(--warn)}.L2{background:var(--dang)}.LX{background:#888}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.row.blk{display:block}.row .top{display:flex;justify-content:space-between}
+.hint{display:block;font-size:11.5px;color:var(--mut);margin-top:3px}
+.bar{position:relative;height:9px;background:#e8ebf2;border-radius:5px;margin-top:4px}
+.bar i{display:block;height:100%;border-radius:5px}
+.bar .mk{position:absolute;top:-4px;width:2px;height:17px;background:var(--ink)}
+.act{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.act div{text-align:center;padding:8px;border-radius:8px;background:#eef1f6;font-size:13px}
+.act .hot{background:#fdecea;color:var(--dang);font-weight:700}
+.foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px}
+.age{font-size:12px;color:var(--mut)}
+button{border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;margin-right:6px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.b1{background:var(--blue);color:#fff}.b2{background:#e3e7ef;color:var(--ink)}
+svg text{font-family:"Segoe UI",Arial,sans-serif}
+#log{height:190px;overflow:auto;font-family:Consolas,monospace;font-size:12.5px;background:#0f1626;color:#cfe3ff;border-radius:8px;padding:10px}
+#log .e2{color:#ff8a80}#log .e1{color:#ffe082}#log .e0{color:#a5d6a7}#log .ec{color:#90caf9}
+.flow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:13px;margin-top:6px}
+.flow span{background:#eef1f6;padding:6px 10px;border-radius:6px}
+.legend{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:850px){.legend{grid-template-columns:1fr}}
+.legend div{border-radius:8px;padding:10px 12px;font-size:13px;background:#f7f8fb;border-left:0;border-top:4px solid}
+.legend b{display:block;font-size:14px;margin-bottom:3px}
+.cr{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:850px){.cr{grid-template-columns:1fr 1fr}}
+.cr div{background:#eef1f6;border-radius:8px;padding:10px;text-align:center;font-size:13px}
+.cr b{display:block;font-size:17px;margin-top:2px}
+.note{font-size:12px;color:var(--mut);text-align:center}
+</style></head><body>
+<header><div><h1>IoT-Powered Smart Fire Alarm and Safety System</h1></div>
+<div style="display:flex;gap:8px;align-items:center"><button id="alerts" onclick="enableAlerts()">Enable alerts</button><span id="conn" class="pill off">Cloud: connecting…</span></div></header>
+<div class="wrap">
+<div id="banner" class="banner"></div>
+
+<div class="card"><h2>Building Layout and Sensor Locations</h2>
+<svg viewBox="0 0 900 340" width="100%">
+ <rect x="10" y="10" width="880" height="270" rx="10" fill="#fafbfd" stroke="#16213a" stroke-width="3"/>
+ <line x1="450" y1="10" x2="450" y2="280" stroke="#16213a" stroke-width="3"/>
+ <rect id="roomA" x="13" y="13" width="434" height="264" fill="#888" opacity=".10"/>
+ <rect id="roomB" x="453" y="13" width="434" height="264" fill="#888" opacity=".10"/>
+ <text x="30" y="42" font-size="20" font-weight="700">Location A</text>
+ <text x="470" y="42" font-size="20" font-weight="700">Location B</text>
+ <g id="nodeA"></g><g id="nodeB"></g>
+ <line x1="225" y1="180" x2="390" y2="300" stroke="#1f3b63" stroke-dasharray="6 5" stroke-width="2"/>
+ <line x1="665" y1="180" x2="510" y2="300" stroke="#1f3b63" stroke-dasharray="6 5" stroke-width="2"/>
+ <text x="322" y="262" font-size="12" font-weight="700" fill="#1f3b63" text-anchor="end">ESP-NOW</text>
+ <text x="578" y="262" font-size="12" font-weight="700" fill="#1f3b63">ESP-NOW</text>
+ <rect id="crBox" x="375" y="292" width="150" height="40" rx="7" fill="#888"/>
+ <text x="450" y="309" font-size="13" fill="#fff" text-anchor="middle" font-weight="700">Control Room</text>
+ <text x="450" y="325" font-size="11" fill="#dfe8f5" text-anchor="middle">ESP32 gateway</text>
+</svg>
+<div class="flow"><span>Room nodes (ESP32)</span>→<span>ESP-NOW</span>→<span>Control Room (ESP32)</span>→<span>Wi-Fi / MQTT</span>→<span>Dashboard / App</span></div>
+</div>
+
+<div class="card"><h2>Threat Levels</h2>
+<div class="legend">
+ <div style="border-top-color:#2e7d32"><b style="color:#2e7d32">SAFE</b>No indicator above its threshold – normal monitoring.</div>
+ <div style="border-top-color:#b58900"><b style="color:#8a6800">WARNING</b>One indicator only: smoke ≥ 2,100 ppm, <i>or</i> gas ≥ 2,100 ppm, <i>or</i> heat (≥ 50 °C or +8.3 °C/min) – app notification only.</div>
+ <div style="border-top-color:#b71c1c"><b style="color:#b71c1c">DANGER</b>Flame, <i>or</i> two indicators or more together – buzzer, LED, door / window opens, emergency contacts notified.</div>
+</div></div>
+
+<div class="card"><h2>Control Room – ESP32 Gateway<span id="crBadge" class="lvl LX">OFFLINE</span></h2>
+<div class="cr">
+ <div>Status<b id="crStatus">-</b></div>
+ <div>Rooms connected<b id="crRooms">- / 2</b></div>
+ <div>Last heartbeat<b id="crLast">-</b></div>
+ <div>Uptime<b id="crUp">-</b></div>
+</div></div>
+
+<div class="grid2" id="cards"></div>
+
+<div class="card"><h2>Event Log</h2><div id="log"></div></div>
+<p class="note">Room nodes → ESP-NOW → Control Room ESP32 → Wi-Fi / MQTT → this app. Alerts on a locked phone are delivered by the Control Room through ntfy.</p>
+</div>
+<script>
+const P="tu-firealarm-gp/";
+const TH={mq2:2100,mq5:2100,temp:50,rise:8.3};   // must match the room-node firmware
+const PPM_MAX=10000,T_MAX=80;
+const NODES={node1:{loc:"A",x:0},node2:{loc:"B",x:440}};
+const LV=["SAFE","WARNING","DANGER"];
+const COL=["#2e7d32","#b58900","#b71c1c"];
+const state={node1:{},node2:{}};
+const gw={status:null,last:0,rooms:0,total:2,uptime:null};
+function el(id){return document.getElementById(id)}
+function log(msg,c){const d=new Date().toLocaleTimeString();el('log').insertAdjacentHTML('afterbegin',`<div class="e${c??0}">[${d}] ${msg}</div>`)}
+function gwAlive(){return gw.status==="online"&&Date.now()-gw.last<3500}
+function ago(t){if(!t)return "cached";const s=Math.round((Date.now()-t)/1000);return s<1?"just now":s+" s ago"}
+function drawNode(id,live){
+ const n=NODES[id],s=state[id],g=el(id==="node1"?"nodeA":"nodeB"),x=n.x;
+ const on=c=>!live?"#9aa1ad":(c?"#b71c1c":"#2e7d32");
+ const sensor=(cx,cy,label,act)=>`<circle cx="${cx}" cy="${cy}" r="22" fill="${on(act)}"/><text x="${cx}" y="${cy+5}" font-size="12" fill="#fff" text-anchor="middle" font-weight="700">${label}</text>`;
+ g.innerHTML=
+  `<rect x="${x+170}" y="120" width="110" height="60" rx="8" fill="#1f3b63"/><text x="${x+225}" y="146" font-size="14" fill="#fff" text-anchor="middle" font-weight="700">ESP32</text><text x="${x+225}" y="166" font-size="12" fill="#cfe3ff" text-anchor="middle">${id}</text>`+
+  sensor(x+80,90,"Flame",s.flame)+sensor(x+80,200,"DHT",s.heat)+sensor(x+370,90,"MQ-2",s.mq2>=TH.mq2)+sensor(x+370,200,"MQ-5",s.mq5>=TH.mq5)+
+  `<line x1="${x+102}" y1="95" x2="${x+170}" y2="135" stroke="#999"/><line x1="${x+102}" y1="195" x2="${x+170}" y2="165" stroke="#999"/><line x1="${x+348}" y1="95" x2="${x+280}" y2="135" stroke="#999"/><line x1="${x+348}" y1="195" x2="${x+280}" y2="165" stroke="#999"/>`+
+  `<rect x="${x+200}" y="232" width="50" height="10" fill="${live&&s.door==="OPEN"?"#b71c1c":"#555"}"/><text x="${x+225}" y="228" font-size="11" text-anchor="middle">Door: ${live?(s.door||"-"):"-"}</text>`;
+ const room=el(id==="node1"?"roomA":"roomB"),lv=s.level??0;
+ room.setAttribute("fill",live?COL[lv]:"#888");
+ room.setAttribute("opacity",live&&lv===2?".28":".12");
+}
+function sensorRow(label,v,th,max,unit,hint,over){
+ const pct=Math.max(0,Math.min(100,(v||0)/max*100)).toFixed(1),mk=(th/max*100).toFixed(1);
+ over=over??(v>=th);
+ const val=v==null?"-":(unit==="ppm"?Number(v).toLocaleString("en-US")+" ppm":v+unit);
+ return `<div class="row blk"><div class="top"><span>${label}</span><b style="color:${over?'#b71c1c':'inherit'}">${val}</b></div>
+ <div class="bar"><i style="width:${pct}%;background:${over?'#b71c1c':'#2e7d32'}"></i><span class="mk" style="left:${mk}%"></span></div>
+ <span class="hint">${hint}</span></div>`;
+}
+function card(id,live){
+ const s=state[id],n=NODES[id],lv=s.level;
+ let cls="LX",txt="NO DATA";
+ if(!gwAlive()){txt="NO LINK"}
+ else if(s.online===false){txt="OFFLINE"}
+ else if(lv!=null){cls="L"+lv;txt=LV[lv]}
+ const dis=live?"":"disabled";
+ return `<div class="card"><h2>Room ${id.slice(-1)} – Location ${n.loc}<span class="lvl ${cls}">${txt}</span></h2>
+ <div class="row blk"><div class="top"><span>Flame sensor</span><b style="color:${s.flame?'#b71c1c':'#2e7d32'}">${s.flame?"FLAME DETECTED":"No flame"}</b></div><span class="hint">Digital: triggers on detection</span></div>
+ ${sensorRow("MQ-2 (smoke)",s.mq2,TH.mq2,PPM_MAX,"ppm","Threshold: 2,100 ppm (propane-equivalent, 10% LEL)")}
+ ${sensorRow("MQ-5 (gas)",s.mq5,TH.mq5,PPM_MAX,"ppm","Threshold: 2,100 ppm = 10% of propane LEL (2.1%)")}
+ ${sensorRow("Temperature",s.temp,TH.temp,T_MAX," °C",`Threshold: 50 °C (DHT11 limit), or rise ≥ 8.3 °C/min (now ${s.rise??"-"} °C/min)`,!!s.heat)}
+ <div class="row"><span>Humidity</span><b>${s.hum??"-"} %</b></div>
+ <div class="act"><div class="${live&&s.buzzer?'hot':''}">Buzzer<br><b>${live?(s.buzzer?"ON":(s.silenced&&lv===2?"SILENCED":"OFF")):"-"}</b></div><div class="${live&&s.led?'hot':''}">LED<br><b>${live?(s.led?"ON":"OFF"):"-"}</b></div><div class="${live&&s.door==='OPEN'?'hot':''}">Door / Window<br><b>${live?(s.door||"-"):"-"}</b></div></div>
+ <div class="foot"><div><button class="b1" ${dis} onclick="cmd('${id}','SILENCE')">Silence buzzer</button><button class="b2" ${dis} onclick="cmd('${id}','RESET')">Reset</button></div><span class="age">Last update: ${ago(s.last)}</span></div></div>`;
+}
+function render(){
+ const alive=gwAlive();
+ const live={};for(const id in NODES)live[id]=alive&&state[id].online===true;
+ el('cards').innerHTML=card('node1',live.node1)+card('node2',live.node2);
+ drawNode('node1',live.node1);drawNode('node2',live.node2);
+ el('crBox').setAttribute("fill",alive?"#1f3b63":"#888");
+ el('crBadge').className="lvl "+(alive?"L0":"LX");el('crBadge').textContent=alive?"ONLINE":"OFFLINE";
+ el('crStatus').textContent=alive?"ONLINE":"OFFLINE";
+ el('crRooms').textContent=alive?`${gw.rooms} / ${gw.total}`:`- / ${gw.total}`;
+ el('crLast').textContent=gw.last?ago(gw.last):"-";
+ el('crUp').textContent=gw.uptime!=null&&alive?gw.uptime+" s":"-";
+ const d=Object.keys(NODES).filter(k=>live[k]&&state[k].level===2);
+ const w=Object.keys(NODES).filter(k=>live[k]&&state[k].level===1);
+ const b=el('banner');
+ if(d.length){b.className="banner d";b.style.display="block";b.textContent="DANGER at Location "+d.map(k=>NODES[k].loc).join(", ")+" – local alarm active, doors opened, emergency contacts notified";}
+ else if(w.length){b.className="banner w";b.style.display="block";b.textContent="WARNING at Location "+w.map(k=>NODES[k].loc).join(", ")+" – one hazard indicator above threshold";}
+ else b.style.display="none";
+}
+const client=mqtt.connect("wss://broker.hivemq.com:8884/mqtt",{clientId:"dash-"+Math.random().toString(16).slice(2,8),reconnectPeriod:2000});
+client.on("connect",()=>{el('conn').textContent="Cloud: connected";el('conn').className="pill on";client.subscribe(P+"cr/#");log("Dashboard connected to the cloud (MQTT)");});
+client.on("close",()=>{el('conn').textContent="Cloud: disconnected";el('conn').className="pill off";});
+client.on("message",(topic,msg,packet)=>{
+ const t=topic.slice(P.length).split("/"),m=msg.toString();
+ if(t[0]!=="cr")return;
+ if(t[1]==="status"){const was=gw.status;gw.status=m;if(m==="online"&&!packet.retain)gw.last=Date.now();if(was!==m)log(`Control Room is ${m.toUpperCase()}`,m==="online"?0:2);}
+ else if(t[1]==="heartbeat"){try{const d=JSON.parse(m);gw.status="online";gw.last=Date.now();gw.rooms=d.rooms;gw.total=d.total;gw.uptime=d.uptime;}catch(e){}}
+ else if(t[1]==="rooms"&&NODES[t[2]]){try{const id=t[2],d=JSON.parse(m),s=state[id],prevLv=s.level,prevOn=s.online;
+   Object.assign(s,d);if(!packet.retain)s.last=Date.now();
+   if(d.online===false){s.level=undefined;if(prevOn!==false&&!packet.retain)log(`Room ${id.slice(-1)} (Location ${NODES[id].loc}) OFFLINE – reported by Control Room`,2);}
+   else{if(prevOn===false||prevOn===undefined)log(`Room ${id.slice(-1)} (Location ${NODES[id].loc}) connected via Control Room`,0);
+     if(prevLv!==d.level){log(`Location ${NODES[id].loc} → ${LV[d.level]}`,d.level);if(!packet.retain&&d.level>(prevLv??0))alertUser(id,d.level);}}
+ }catch(e){}}
+ else if(t[1]==="ack"&&NODES[t[2]]){log(`${m} → Control Room → Room ${t[2].slice(-1)} ✓ executed`,"c");}
+ render();
+});
+// ---------- app alerts (sound + notification while the app is open) ----------
+let actx=null,alertsOn=false;
+function beep(n){if(!actx)return;for(let i=0;i<n;i++){const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;o.connect(g);g.connect(actx.destination);const t=actx.currentTime+i*0.35;g.gain.setValueAtTime(0.3,t);g.gain.setValueAtTime(0,t+0.2);o.start(t);o.stop(t+0.22);}}
+async function enableAlerts(){
+ try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();await actx.resume();beep(1);}catch(e){}
+ if("Notification" in window){try{await Notification.requestPermission();}catch(e){}}
+ alertsOn=true;const b=el('alerts');b.textContent="Alerts on";b.className="on";
+}
+async function alertUser(id,lv){
+ const msg=`${LV[lv]} at Location ${NODES[id].loc} (Room ${id.slice(-1)})`;
+ if(navigator.vibrate)navigator.vibrate(lv===2?[400,200,400,200,400]:[300]);
+ beep(lv===2?5:2);
+ if(alertsOn&&"Notification" in window&&Notification.permission==="granted"){
+  try{const r=await navigator.serviceWorker?.ready;if(r)r.showNotification("Fire Alarm",{body:msg,icon:"icon-192.png",tag:"fire-"+id,renotify:true});else new Notification("Fire Alarm",{body:msg});}catch(e){}
+ }
+}
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+function cmd(id,c){client.publish(`${P}cr/cmd/${id}`,c);log(`${c} sent to Control Room for Room ${id.slice(-1)}…`,"c");}
+setInterval(render,1000);
+render();
+</script></body></html>
